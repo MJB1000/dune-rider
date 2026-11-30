@@ -157,9 +157,9 @@ const pSkyBake = device.createRenderPipeline({
 });
 
 // bike parts: mesh, model matrix, its uniform buffer
-const meshes = buildBike(), PARTS = ['chassis', 'forkU', 'forkL', 'wheelF', 'wheelR', 'torso', 'helmet', 'uarmL', 'uarmR', 'armL', 'armR', 'thighL', 'thighR', 'shinL', 'shinR', 'wingR1', 'wingR2', 'wingR3', 'finR', 'wingL1', 'wingL2', 'wingL3', 'finL', 'flameR', 'flameL', 'rudder', 'lowR1', 'lowR2', 'lowL1', 'lowL2'].map((name) => {
+const meshes = buildBike(), PARTS = ['chassis', 'forkU', 'forkL', 'wheelF', 'wheelR', 'torso', 'helmet', 'uarmL', 'uarmR', 'armL', 'armR', 'thighL', 'thighR', 'shinL', 'shinR', 'wingR1', 'wingR2', 'wingR3', 'finR', 'wingL1', 'wingL2', 'wingL3', 'finL', 'flameR', 'flameL', 'rudder', 'lowR1', 'lowR2', 'lowL1', 'lowL2', 'jetWR', 'jetWL', 'fus', 'flameJR', 'flameJL'].map((name) => {
   const m = meshes[name], ub = device.createBuffer({ size: 64, usage: BU.UNIFORM | BU.COPY_DST });
-  return { fx: /flame/.test(name), hide: /torso|helmet|uarm/.test(name), vb: mkBuf(m.vb, BU.VERTEX), ib: mkBuf(m.ib, BU.INDEX), n: m.ib.length, ub, mat: new Float32Array(16), bg: device.createBindGroup({ layout: BGL_P, entries: [{ binding: 0, resource: { buffer: ub } }] }) };
+  return { fx: /flame/.test(name), jet: /flameJ/.test(name), hide: /torso|helmet|uarm/.test(name), vb: mkBuf(m.vb, BU.VERTEX), ib: mkBuf(m.ib, BU.INDEX), n: m.ib.length, ub, mat: new Float32Array(16), bg: device.createBindGroup({ layout: BGL_P, entries: [{ binding: 0, resource: { buffer: ub } }] }) };
 });
 const [pChassis, pForkU, pForkL, pWheelF, pWheelR, pTorso, pHelmet, pUarmL, pUarmR, pArmL, pArmR, pThighL, pThighR, pShinL, pShinR] = PARTS, WINGS = [PARTS.slice(15, 19), PARTS.slice(19, 23)], pRudder = PARTS[25];
 const verr = await device.popErrorScope();
@@ -292,7 +292,7 @@ const LM = buildLandmarks().map((l) => {
   });
 }
 const CAM = { x: B.x - 7, y: B.y + 2.5, z: B.z, yaw: PI / 2 + 0.6 };
-let playing = false, tLast = performance.now(), tNow = 0, acc = 0, hudT = 0, airMax = 0, airShow = 0, airText = '', bikeSh = 1, score = 0, bestAir = 0, benching = false, benchT = 0, benchDone = null, fT = -1, fW = 0, fF = 0, fTemp = 0, camDrop = 0, camDropV = 0, shk = 0, finUp = 0, prox = 0, proxD = -1, bones = 0, wasBones = 0, devAcc = 0, cdAcc = 0;
+let playing = false, tLast = performance.now(), tNow = 0, acc = 0, hudT = 0, airMax = 0, airShow = 0, airText = '', bikeSh = 1, score = 0, bestAir = 0, benching = false, benchT = 0, benchDone = null, fT = -1, fW = 0, fF = 0, fJ = 0, fTemp = 0, camDrop = 0, camDropV = 0, shk = 0, finUp = 0, prox = 0, proxD = -1, bones = 0, wasBones = 0, devAcc = 0, cdAcc = 0;
 try { bones = +localStorage.duneBones || 0; } catch {}
 try { bestAir = +localStorage.duneBestAir || 0; } catch {}
 const elScore = $('j'), elFuel = $('n'), elFuelBox = $('o'), benchF = [];
@@ -307,7 +307,7 @@ const say = (t) => { note = '   ' + t; noteT = 2.5; };
 const SAVE = { bank: 0, total: 0, up: [0, 0, 0, 0, 0], found: 0, daily: 0, best: 0 };
 try { Object.assign(SAVE, JSON.parse(localStorage.duneSave || '{}')); } catch {}
 const saveNow = () => keep('duneSave', JSON.stringify(SAVE));
-const KIT = [[2, 'ROCKET BOOST', 'hold Shift'], [25, 'WINGS', 'tap F'], [60, 'TAIL FIN', 'Q and E in the air'], [150, 'SECOND WINGS', 'tap F twice']];
+const KIT = [[2, 'ROCKET BOOST', 'hold Shift'], [25, 'WINGS', 'tap F'], [60, 'TAIL FIN', 'Q and E in the air'], [150, 'SECOND WINGS', 'tap F twice'], [300, 'JET FORM', 'tap F a third time']];
 const has = (i) => FREE || SAVE.total >= KIT[i][0];
 const UPG = [['Boost tank', 'longer burn'], ['Wing spars', 'tips fold later'], ['Suspension', 'harder landings'], ['Engine', 'more power'], ['Paddle tyres', 'loose sand']], COST = [20, 50, 120];
 const applyUp = () => { const u = SAVE.up; BK.burn = [3, 3.6, 4.2, 5][u[0]]; BK.gmax = [2.7, 3.1, 3.5, 4][u[1]]; BK.hard = [26, 29, 32, 36][u[2]]; BK.P = 27000 * (1 + 0.08 * u[3]); BK.Fmax = 1500 * (1 + 0.08 * u[3]); BK.softK = [1, 0.7, 0.4, 0.1][u[4]]; };
@@ -368,7 +368,7 @@ addEventListener('keydown', (e) => {
     // a tap steps through: no wings, main wings, main and lower wings, no wings. Held, it is a momentary switch:
     // wings out for as long as it is down if they were away; pulled in for a dive for as long as it is down if they were out.
     if (!has(1)) { say('wings: land ' + Math.ceil(KIT[1][0] - SAVE.total) + ' s more air to unlock'); return; }
-    fT = performance.now(); fW = B.wingOn; fF = B.flapOn; fTemp = 0;
+    fT = performance.now(); fW = B.wingOn; fF = B.flapOn; fJ = B.jetOn; fTemp = 0;
     if (!fW) { B.wingOn = 1; B.flapOn = 0; soundWings(1); say('wings out'); }
   }
   else if ((e.code === 'KeyV' || e.code === 'KeyG') && playing && !e.repeat && B.crash <= 0) {
@@ -391,7 +391,8 @@ addEventListener('keyup', (e) => {
     if (!fW) { if (held > 300) { B.wingOn = 0; B.flapOn = 0; soundWings(0); say('wings away'); } }            // was away: a hold puts them back, a tap leaves the main wings out
     else if (fTemp) say(B.sv > 30 ? 'stoop ' + round(B.sv * 3.6) + ' km/h' : 'wings spread');                                                                         // was out and held: that was a dive, they spread again
     else if (!fF && has(3)) { B.flapOn = 1; soundWings(1); say('second wings out'); }                                     // tap with the main wings out: add the lower pair
-    else { B.wingOn = 0; B.flapOn = 0; soundWings(0); say('wings away'); }                                      // tap with both out: all away
+    else if (!fJ && has(4)) { B.jetOn = 1; soundWings(1); soundWings(0); say('jet form: wing rockets lit by Shift'); }  // third tap: the fuselage closes and the plane wings run out
+    else { B.wingOn = 0; B.flapOn = 0; B.jetOn = 0; soundWings(0); say('wings away'); }                        // tap with everything out: all away
   }
 });
 addEventListener('blur', () => { fT = -1; for (const k in K) K[k] = 0; if (playing) pause(); });
@@ -484,7 +485,7 @@ function frame(now) {
   // ---- wings. Each side unfolds in order: the root section flips up and out from the front of the bike, then the
   // middle and tip sections open like a folding rule. The tail fins swing up off the rear fender.
   {
-    const wg = max(0, B.wing - 0.12 * max(B.tk, B.sw)), e1 = sstep(0, 0.5, wg), e2 = sstep(0.28, 0.68, wg), e3 = sstep(0.35, 0.8, wg), e4 = sstep(0.55, 1, wg) * (1 - 0.93 * B.fold); // (overloaded, the tip sections fold back)
+    const jf = sstep(0, 0.55, B.jet), wg = max(0, B.wing - 0.12 * max(B.tk, B.sw)) * (1 - jf), e1 = sstep(0, 0.5, wg), e2 = sstep(0.28, 0.68, wg), e3 = sstep(0.35, 0.8, wg), e4 = sstep(0.55, 1, wg) * (1 - 0.93 * B.fold); // (overloaded, the tip sections fold back)
     for (let k = 0; k < 2; k++) {
       const sd = k ? -1 : 1, W = WINGS[k];
       // root section: stowed it hangs beside the front wheel like a leg shield; it flips up and out from a hinge on
@@ -500,10 +501,11 @@ function frame(now) {
   }
   // ---- lower wings: stowed they lie back beside the rear wheel with the tip section folded over; they swing forward and out, then the tip opens
   {
-    const e1 = sstep(0, 0.6, B.flap), e2 = sstep(0.4, 1, B.flap) * (1 - 0.93 * B.fold);
+    const e1 = sstep(0, 0.6, B.flap), e2 = sstep(0.4, 1, B.flap) * (1 - 0.93 * B.fold), jt = sstep(0.1, 0.8, B.jet);
     for (let k = 0; k < 2; k++) {
       const sd = k ? -1 : 1;
-      mRot(MW1, 0, 1, 0, sd * (1.5708 * (1 - e1) + 0.1 * e1), 0, 0, 0, sd * 0.2, -0.02, -0.22);
+      // (in jet form the lower pair slides back and up to the tail and sweeps: it becomes the tailplane)
+      mRot(MW1, 0, 1, 0, sd * (1.5708 * (1 - e1) + (0.1 + 0.42 * jt) * e1), 0, 0, 0, sd * mix(0.2, 0.1, jt), mix(-0.02, 0.2, jt), mix(-0.22, -1.2, jt));
       mRot(MW2, 0, 0, 1, -sd * 0.07 * e1, 0, 0, 0, 0, 0, 0); mMul(MW3, MW1, MW2); mMul(PARTS[26 + k * 2].mat, MB, MW3);
       mRot(MW2, 0, 0, 1, sd * 3.08 * (1 - e2), 0, 0, 0, sd * 0.7, 0.04, 0); mMul(MW1, MW3, MW2); mMul(PARTS[27 + k * 2].mat, MB, MW1);
     }
@@ -513,6 +515,19 @@ function frame(now) {
   mRot(MW1, 0, 0, 1, 1.5708, 0, 0, 0, 0, 0.44, -1.0);
   mRot(MW2, 0, 1, 0, -B.wy * 0.55, 0, 0.44, -0.86, 0, 0, 0); mMul(MW3, MW2, MW1);
   mRot(MW2, 1, 0, 0, -1.32 * (1 - sstep(0, 1, finUp)), 0, 0.44, -0.86, 0, 0, 0); mMul(MW1, MW2, MW3); mMul(pRudder.mat, MB, MW1);
+  // ---- jet form: the shell grows out from the middle of the bike, tail and nose first, then the plane wings run out
+  // from its sides; pulled in for a stoop or swept by hand they swing back along it
+  {
+    const e = sstep(0, 0.6, B.jet), ex = sstep(0.15, 0.7, B.jet), ew = sstep(0.4, 1, B.jet), swp = 0.75 * max(B.tk, B.sw / 0.72 * 0.8);
+    mBasis(MW1, ex, 0, 0, 0, ex, 0, 0, 0, e, 0, 0, 0); mMul(PARTS[32].mat, MB, MW1);
+    for (let k = 0; k < 2; k++) {
+      const sd = k ? -1 : 1;
+      mRot(MW1, 0, 1, 0, sd * swp, 0, 0, 0, sd * 0.3, 0.06, 0.12); mRot(MW2, 0, 0, 1, sd * 0.05, 0, 0, 0, 0, 0, 0); mMul(MW3, MW1, MW2);
+      MW3[0] *= ew; MW3[1] *= ew; MW3[2] *= ew; mMul(PARTS[30 + k].mat, MB, MW3);
+      const len = B.bst * ew * (1.5 + 0.35 * sin(tNow * 41 + k * 1.7) + 0.15 * sin(tNow * 97));
+      mBasis(MW1, 1.6, 0, 0, 0, 1.6, 0, 0, 0, max(len, 0.001), sd * JNOZ[0], JNOZ[1], JNOZ[2]); mMul(PARTS[33 + k].mat, PARTS[30 + k].mat, MW1);
+    }
+  }
   // ---- rocket flames: stretched with the thrust, with a flutter in their length
   for (let k = 0; k < 2; k++) {
     const len = B.bst * (0.95 + 0.25 * sin(tNow * 47 + k * 2.1) + 0.1 * sin(tNow * 113));
@@ -569,6 +584,7 @@ function frame(now) {
   if (!has(1)) for (const W of WINGS) for (const p of W) p.mat.fill(0);
   if (!has(2)) pRudder.mat.fill(0);
   if (!has(3)) for (let k = 26; k < 30; k++) PARTS[k].mat.fill(0);
+  if (B.jet <= 0) for (let k = 30; k < 35; k++) PARTS[k].mat.fill(0);
   for (const p of PARTS) device.queue.writeBuffer(p.ub, 0, p.mat);
   // ---- landmarks: draw the nearest copy; find them, buzz them, do not hit them
   for (let i = 0; i < LM.length; i++) {
@@ -661,7 +677,7 @@ function frame(now) {
   // ---- chase camera
   const cr = B.crash > 0, tgX = cr ? RD.x : B.x, tgY = cr ? RD.y : B.y, tgZ = cr ? RD.z : B.z; // a crash is watched from behind the rider, wherever he ends up
   if (playing) { let d = (cr ? RD.yaw : B.yaw + B.r * 0.12) - CAM.yaw; d -= round(d / TAU) * TAU; CAM.yaw += d * (1 - exp(-dt * 3.2)); } else CAM.yaw += dt * 0.12;
-  const cd = (playing ? 4.6 : 6.5) + B.speed * 0.03 + B.wing * 2.2, ch = 1.55 + B.speed * 0.012, cyS = sin(CAM.yaw), cyC = cos(CAM.yaw);
+  const cd = (playing ? 4.6 : 6.5) + B.speed * 0.03 + B.wing * 2.2 + B.jet * 1.6, ch = 1.55 + B.speed * 0.012, cyS = sin(CAM.yaw), cyC = cos(CAM.yaw);
   const kx = 1 - exp(-dt * 9), ky = 1 - exp(-dt * (tgY + ch < CAM.y ? 11 : 4));
   CAM.x += (tgX - cyS * cd - CAM.x) * kx; CAM.z += (tgZ - cyC * cd - CAM.z) * kx; CAM.y += (tgY + ch - CAM.y) * ky;
   const floorY = heightAt(CAM.x, CAM.z) + 0.7; if (CAM.y < floorY) CAM.y = floorY;
@@ -739,7 +755,7 @@ function frame(now) {
   for (const p of PROPS) { rp.setVertexBuffer(0, p.vb); rp.setVertexBuffer(1, p.inst); rp.setIndexBuffer(p.ib, 'uint32'); rp.drawIndexed(p.n, p.count); }
   rp.setPipeline(pGrass); rp.setVertexBuffer(0, bladeVB); rp.draw(18, bladeN);
   rp.setPipeline(pBike);
-  for (const p of PARTS) { if ((fp && p.hide) || (p.fx && B.bst < 0.03)) continue; rp.setBindGroup(1, p.bg); rp.setVertexBuffer(0, p.vb); rp.setIndexBuffer(p.ib, 'uint32'); rp.drawIndexed(p.n); }
+  for (const p of PARTS) { if ((fp && p.hide) || (p.fx && (B.bst < 0.03 || (p.jet && B.jet < 0.4)))) continue; rp.setBindGroup(1, p.bg); rp.setVertexBuffer(0, p.vb); rp.setIndexBuffer(p.ib, 'uint32'); rp.drawIndexed(p.n); }
   for (const p of LM) { rp.setBindGroup(1, p.bg); rp.setVertexBuffer(0, p.vb); rp.setIndexBuffer(p.ib, 'uint32'); rp.drawIndexed(p.n); }
   rp.setPipeline(pSky); rp.draw(3);
   if (dCount) { rp.setPipeline(pDust); rp.setVertexBuffer(0, dustVB); rp.draw(6, dCount); }
@@ -793,7 +809,7 @@ function frame(now) {
         landTxt = '\nLANDING  slope ' + round(sl * 57.3) + ' deg   ' + (abs(d) <= 9 ? 'LINED UP' : d > 0 ? 'nose ' + d + ' deg high (I)' : 'nose ' + -d + ' deg low (K)');
       }
     }
-    elScore.textContent = playing ? (DAILY ? 'DAILY ' + floor(runT / 60) + ':' + ('0' + floor(runT % 60)).slice(-2) + '    ' : '') + 'SCORE ' + score + '    AIR BANK ' + SAVE.bank.toFixed(0) + ' s    BEST AIR ' + bestAir.toFixed(1) + ' s' + (bones ? '    BONES ' + bones : '') + lmTxt + (bigT > 0 ? '\n' + bigText : '') + (airMax > 0.4 ? '\nAIR ' + airMax.toFixed(1) + ' s' + (abs(B.rot) > 5 ? '   FLIP ' + floor(abs(B.rot) / TAU + 0.2) : '') + (trick ? '   TRICKS ' + trick : '') + (B.sm > 0.8 ? '   SUPERMAN: let go before you land' : '') : '') + (B.wing > 0.3 && B.air > 0.5 ? '\nCLIMB ' + (B.vy >= 0 ? '+' : '') + B.vy.toFixed(1) + ' m/s' + (B.lift > 0.8 ? '   LIFT +' + B.lift.toFixed(1) : B.lift < -0.8 ? '   SINK ' + B.lift.toFixed(1) : '') : '') + landTxt + (B.bury > 0.25 ? '\nBURIED: throttle to dig out' : B.soft > 0.5 && B.air === 0 ? '\nSOFT SAND' : '') + (B.ab > 0.5 ? '\nAIR BRAKE' : '') + (B.tk > 0.5 && B.air > 0 ? '\nSTOOP ' + round(B.speed * 3.6) + ' km/h' + (B.y - heightAt(B.x, B.z) < B.speed * B.speed / 45 ? '   PULL OUT NOW: let go of F' : B.sb > 0.6 ? '   charged: let go of F to zoom' : '') : B.sb > 0.1 && B.wing > 0.5 ? '\nZOOM' + (B.vy > 1 ? ' +' + round(B.vy) + ' m/s' : ': pull up (S)') : '') + (B.hi > 0.15 && B.wing > 0.3 ? '\nROUGH AIR' + (B.hi > 0.6 ? ': too high, the wings will let go' : '') : '') + (B.stl ? '\nSTALL: nose down' : '') + (B.fold > 0.3 ? '\nWING TIPS FOLDED: slow down' : '') + (B.ps > 0.5 ? '\nPOWER SLIDE' : '') + (prox >= 1 ? '\nPROXIMITY +' + round(prox) + (proxD >= 0 ? '   ' + proxD.toFixed(1) + ' m' : '') : '') : '';
+    elScore.textContent = playing ? (DAILY ? 'DAILY ' + floor(runT / 60) + ':' + ('0' + floor(runT % 60)).slice(-2) + '    ' : '') + 'SCORE ' + score + '    AIR BANK ' + SAVE.bank.toFixed(0) + ' s    BEST AIR ' + bestAir.toFixed(1) + ' s' + (bones ? '    BONES ' + bones : '') + lmTxt + (bigT > 0 ? '\n' + bigText : '') + (airMax > 0.4 ? '\nAIR ' + airMax.toFixed(1) + ' s' + (abs(B.rot) > 5 ? '   FLIP ' + floor(abs(B.rot) / TAU + 0.2) : '') + (trick ? '   TRICKS ' + trick : '') + (B.sm > 0.8 ? '   SUPERMAN: let go before you land' : '') : '') + (B.wing > 0.3 && B.air > 0.5 ? '\nCLIMB ' + (B.vy >= 0 ? '+' : '') + B.vy.toFixed(1) + ' m/s' + (B.lift > 0.8 ? '   LIFT +' + B.lift.toFixed(1) : B.lift < -0.8 ? '   SINK ' + B.lift.toFixed(1) : '') : '') + landTxt + (B.bury > 0.25 ? '\nBURIED: throttle to dig out' : B.soft > 0.5 && B.air === 0 ? '\nSOFT SAND' : '') + (B.jet > 0.5 ? '\nJET FORM' + (B.bst > 0.5 ? '   BURN' : B.armed ? '' : '   tank empty') : '') + (B.ab > 0.5 ? '\nAIR BRAKE' : '') + (B.tk > 0.5 && B.air > 0 ? '\nSTOOP ' + round(B.speed * 3.6) + ' km/h' + (B.y - heightAt(B.x, B.z) < B.speed * B.speed / 45 ? '   PULL OUT NOW: let go of F' : B.sb > 0.6 ? '   charged: let go of F to zoom' : '') : B.sb > 0.1 && B.wing > 0.5 ? '\nZOOM' + (B.vy > 1 ? ' +' + round(B.vy) + ' m/s' : ': pull up (S)') : '') + (B.hi > 0.15 && B.wing > 0.3 ? '\nROUGH AIR' + (B.hi > 0.6 ? ': too high, the wings will let go' : '') : '') + (B.stl ? '\nSTALL: nose down' : '') + (B.fold > 0.3 ? '\nWING TIPS FOLDED: slow down' : '') + (B.ps > 0.5 ? '\nPOWER SLIDE' : '') + (prox >= 1 ? '\nPROXIMITY +' + round(prox) + (proxD >= 0 ? '   ' + proxD.toFixed(1) + ' m' : '') : '') : '';
     elFuelBox.className = B.bst > 0.5 ? 'x' : B.armed ? '' : 'z';
     elHud.textContent = playing ? round(B.speed * 3.6) + ' km/h   ' + (hh < 10 ? '0' : '') + hh + ':' + (mm < 10 ? '0' : '') + mm + (B.crash > 0 ? '   crashed   ' + RD.bones + (RD.bones > 1 ? ' bones' : ' bone') : noteT > 0 ? note : airShow > 0 ? airText : '') : '';
   }

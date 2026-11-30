@@ -87,7 +87,7 @@ function soundUpdate(dt, on) {
   aFilt.frequency.setTargetAtTime(260 + rpm * 0.16 + B.thr * 1500, t, 0.04);
   aEng.gain.setTargetAtTime(on && !muted ? (0.10 + B.thr * 0.2) * (shiftT > 0 ? 0.3 : 1) : 0, t, shiftT > 0 ? 0.015 : 0.06);
   aHiss.gain.setTargetAtTime(on && !muted && (B.gR > 0 || B.gF > 0) ? min(0.22, B.slip * 0.2 + B.speed * 0.0035) : 0, t, 0.08);
-  aRocket.gain.setTargetAtTime(on && !muted ? B.bst * 0.9 : 0, t, 0.04);
+  aRocket.gain.setTargetAtTime(on && !muted ? B.bst * (0.9 + 0.4 * B.jet) : 0, t, 0.04);
   aWind.gain.setTargetAtTime(on && !muted ? min(0.5 + 0.25 * B.tk, B.speed * B.speed * (0.00045 + 0.0002 * B.tk)) : 0, t, 0.1);
   aWindF.frequency.setTargetAtTime(350 + B.speed * 22, t, 0.1);
 }

@@ -14,6 +14,7 @@ const SLIDE = [0, 1, -0.484];                                  // axle travel pe
 const GRIP = [0.335, 0.505, 0.345];                             // right hand on the bars; mirrored for the left
 const EYE = [0, 0.92, -0.05];                                  // first-person camera: a little behind and below the real eyes so the bars are in view
 const LR = [-1, 1];
+const JNOZ = [1.25, -0.115, -1.0];                             // jet form: the right wing rocket's nozzle exit, in the wing's own frame
 const NOZ = [0.14, 0.372, -1.21];                              // right booster's nozzle exit; mirrored for the left
 
 function buildWheel(R, w, rear) {
@@ -82,6 +83,31 @@ function buildBike() {
   P.rudder = wingSeg(1, 0.52, 0.36, 0.2);
   // the lower wings: two shorter sections a side that swing out from beside the rear wheel, under the main pair
   for (const [s, n] of [[1, 'R'], [-1, 'L']]) { P['low' + n + '1'] = wingSeg(s, 0.7, 0.46, 0.42); P['low' + n + '2'] = wingSeg(s, 0.75, 0.42, 0.24, true); } // the tail fin: stood upright on the rear fender by the renderer, it swings like a rudder
+  // ---- jet form. One clean swept wing a side (root at the origin, running out along x) with a rocket slung under it,
+  // and a shell that closes round the bike from tail cone to nose, open at the top for the rider.
+  for (const [s, n] of [[1, 'R'], [-1, 'L']]) {
+    const w = new Mesh(), px = s * JNOZ[0], py = JNOZ[1];
+    w.a = M_WING;
+    w.loft([[s * 0.04, 0, 0], [s * 1.3, 0.035, -0.36], [s * 2.5, 0.08, -0.72]], (k) => [1.0, 0.72, 0.4][k], (k) => [0.085, 0.06, 0.03][k], 14, 2.2);
+    w.a = M_STEEL; w.tube([[s * 0.04, 0.004, 0.46], [s * 2.5, 0.084, -0.54]], 0.02, 8);                  // leading edge
+    w.a = M_PLASTIC; for (let i = 0; i < 2; i++) { const t0 = 0.12 + i * 0.44, t1 = t0 + 0.36; w.loft([[s * 2.5 * t0, 0.08 * t0 - 0.006, -0.72 * t0 - mix(0.5, 0.2, t0)], [s * 2.5 * t1, 0.08 * t1 - 0.006, -0.72 * t1 - mix(0.5, 0.2, t1)]], 0.2, 0.014, 6, 3); } // flap and aileron
+    w.a = M_WHITE; w.loft([[s * 2.47, 0.08, -0.56], [s * 2.56, 0.3, -0.92]], 0.03, 0.36, 8, 3);         // winglet
+    w.a = M_FRAME; w.box(px, py + 0.075, -0.42, 0.03, 0.09, 0.5);                                      // pylon
+    w.a = M_ALU; w.tube([[px, py, 0.05], [px, py, -0.86]], 0.085, 16);
+    w.a = M_STEEL; for (const z of [-0.1, -0.45, -0.8]) w.tube([[px, py, z], [px, py, z - 0.02]], 0.09, 16);
+    w.a = M_PLASTIC; w.tube([[px, py, 0.34], [px, py, 0.2], [px, py, 0.05]], (k) => [0.008, 0.06, 0.085][k], 16);
+    w.a = M_FRAME; w.tube([[px, py, -0.86], [px, py, -0.92], [px, py, JNOZ[2]]], (k) => [0.05, 0.065, 0.105][k], 16);
+    P['jetW' + n] = w.build();
+  }
+  {
+    const f = new Mesh(), Z = [-1.78, -1.5, -1.05, -0.5, 0.2, 0.85, 1.3, 1.52, 1.62], C = [0.2, 0.17, 0.08, 0.0, -0.01, -0.02, -0.03, -0.03, -0.03],
+      W = [0.03, 0.2, 0.44, 0.62, 0.68, 0.56, 0.36, 0.17, 0.02], H = [0.03, 0.2, 0.42, 0.78, 0.84, 0.74, 0.5, 0.24, 0.02];
+    f.a = M_WING; f.loft(Z.map((z, k) => [0, C[k], z]), (k) => W[k], (k) => H[k], 20, 2.6);
+    f.a = M_PLASTIC; f.loft([[0, 0.27, 0.56], [0, 0.33, 0.76], [0, 0.28, 1.0], [0, 0.17, 1.24]], (k) => [0.36, 0.4, 0.32, 0.16][k], (k) => [0.04, 0.11, 0.1, 0.05][k], 12, 2.4); // cowl ahead of the bars
+    f.loft([[0, 0.3, -1.1], [0, 0.62, -1.5], [0, 0.66, -1.72]], 0.03, (k) => [0.5, 0.36, 0.14][k], 8, 3);                                        // dorsal fin
+    f.a = M_STEEL; for (const s of LR) f.tube([[s * 0.345, 0.0, -0.6], [s * 0.35, 0.0, 0.9]], 0.014, 6);                                         // waist rail
+    P.fus = f.build();
+  }
   P.wheelF = buildWheel(BK.Rf, 0.095, false);
   P.wheelR = buildWheel(BK.Rr, 0.135, true);
   const AXR = [0, -BK.L + 0.07, -BK.b]; // rear axle at ride height
@@ -155,7 +181,7 @@ function buildBike() {
   m = new Mesh();
   m.a = M_FLAME;
   m.tube([[0, 0, 0.02], [0, 0, -0.3], [0, 0, -0.65], [0, 0, -1]], (k) => [0.055, 0.075, 0.05, 0.004][k], 12);
-  P.flameR = m.build(); P.flameL = P.flameR;
+  P.flameR = m.build(); P.flameL = P.flameR; P.flameJR = P.flameR; P.flameJL = P.flameR;
 
   // ================================================================ rider
   // Posed every frame in main.js. Torso: origin at the pelvis, spine along +y. Helmet: origin at the top of the neck.

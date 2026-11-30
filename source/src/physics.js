@@ -25,6 +25,7 @@ const B = {
   lq: 0, lrel: 0, bury: 0, hi: 0, pl: 0, eh: 0, ab: 0, sb: 0, sv: 0, // (pl: throttle let go once while gliding, so it is now the elevator; eh: how long the elevator has been held; ab: air brake)
   // how the last landing went (0 none, 1 heavy, 2 clean, 3 perfect), nose above the slope when it touched (rad), how deep the wheels are buried, how far into the rough high air
   roll: 0, rd: 0, rolls: 0, lrot: 0, loops: 0, sp: 0, spins: 0, sm: 0, // tricks: barrel roll angle and direction, rolls done, pitch turned through on the wings, loops done, spin left to turn, spins done, superman 0..1
+  jet: 0, jetOn: 0, // jet form: asked for, and how far the fuselage has closed and the plane wings have run out (0 to 1)
   zR: 0, zF: 0, sink: 0, sw: 0, // how deep each tyre has sunk into the sand (m), the deeper of the two, how far the wings are swept back by hand (0 to 0.72)
   lk: 0, lkT: 9, ls: 0, lks: 0, // the rider's heave on the bars: torque still to come, time since the last one, where his weight was, which way the last one went
   wy: 0, yh: 0, rot: 0, flips: 0, free: 0, imp: 0, bog: 0, // rudder, heading hold, pitch turned through this airtime, flips landed, flip armed, impact speed, landing bog
@@ -38,7 +39,7 @@ function resetBike(x, z, yaw) {
   B.ct = 0; B.lift = 0; B.flap = 0; B.flapOn = 0; B.ps = 0; B.pre = 0; B.soft = 0; B.stl = 0; B.ovl = 0; B.folded = 0; B.fold = 0; B.ft = 0; B.turb = 0; B.ge = 0;
   B.wy = 0; B.yh = 0; B.rot = 0; B.flips = 0; B.free = 0; B.imp = 0; B.bog = 0; B.lq = 0; B.lrel = 0; B.bury = 0; B.hi = 0; B.pl = 0; B.eh = 0; B.ab = 0; B.sb = 0; B.sv = 0;
   B.roll = 0; B.rd = 0; B.rolls = 0; B.lrot = 0; B.loops = 0; B.sp = 0; B.spins = 0; B.sm = 0; IN.trick = 0;
-  B.lk = 0; B.lkT = 9; B.ls = 0; B.lks = 0; B.zR = 0; B.zF = 0; B.sink = 0; B.sw = 0;
+  B.lk = 0; B.lkT = 9; B.ls = 0; B.lks = 0; B.zR = 0; B.zF = 0; B.sink = 0; B.sw = 0; B.jet = 0; B.jetOn = 0;
 }
 
 // ---- the air itself. A steady wind blows toward +x: it is pushed up the windward faces of the dunes (ridge lift) and
@@ -91,7 +92,7 @@ function slideBody(o, dt, rad, mu) {
 }
 function startCrash() {
   const sy = sin(B.yaw), cy = cos(B.yaw);
-  B.hard = 0; B.wingOn = 0; B.flapOn = 0; B.crash = 1; B.ct = 0;
+  B.hard = 0; B.wingOn = 0; B.flapOn = 0; B.jetOn = 0; B.crash = 1; B.ct = 0;
   RD.x = B.x; RD.y = B.y + 0.6; RD.z = B.z; RD.vx = B.vx + sy * 2; RD.vy = 2.5 + B.speed * 0.06; RD.vz = B.vz + cy * 2;
   RD.a = 0; RD.w = 3 + B.speed * 0.25; RD.yaw = B.yaw; RD.bones = max(1, round(B.speed / 9)); RD.dist = 0; RD.hit = min(1.5, 0.4 + B.speed / 20); RD.still = 0;
   B.vx *= 0.7; B.vz *= 0.7; B.vy = 1.5; B.r = (B.lean < 0 ? -1 : 1) * (1 + B.speed * 0.08); B.q = 0;
@@ -215,7 +216,7 @@ function stepBike(dt) {
   const grounded = B.gR > 0 || B.gF > 0;
   // air drag
   // (the rider tucks in behind the bars when gliding)
-  const kd = k.drag * (1 - 0.4 * B.wdep) * (1 - max(0.96 * B.tk, 0.99 * min(1, B.sb * 1.6))); // (and in a stoop, and the zoom out of it, he lies flat along the tank, as slippery as a falling falcon)
+  const kd = k.drag * (1 - 0.4 * B.wdep) * (1 - 0.5 * B.jet) * (1 - max(0.96 * B.tk, 0.99 * min(1, B.sb * 1.6))); // (and in a stoop, and the zoom out of it, he lies flat along the tank, as slippery as a falling falcon)
   _fx -= kd * spd * B.vx; _fy -= kd * spd * B.vy; _fz -= kd * spd * B.vz;
   if (!grounded) {
     // in the air the rear wheel is a reaction wheel: throttle lifts the nose, brake drops it
@@ -295,12 +296,13 @@ function stepBike(dt) {
   // A tank holds three seconds of burn and takes fifteen to refill, on the ground or in the air. Hold the button
   // to burn, let go to save the rest. Run it dry and it will not relight until the button has been let go.
   const burning = IN.boost && B.armed && B.fuel > 0 && B.crash <= 0 ? 1 : 0;
-  if (burning) { B.fuel -= dt / k.burn; if (B.fuel <= 0) { B.fuel = 0; B.armed = 0; } }
-  else { B.fuel = min(1, B.fuel + dt / k.recharge * (grounded ? 1 : 0.33)); if (!IN.boost || B.fuel >= 1) B.armed = 1; }
+  if (burning) { B.fuel -= dt / (k.burn * (1 + 0.6 * B.jet)); if (B.fuel <= 0) { B.fuel = 0; B.armed = 0; } }
+  else { B.fuel = min(1, B.fuel + dt / k.recharge * (grounded ? 1 : 0.33 + 0.9 * B.jet)); if (!IN.boost || B.fuel >= 1) B.armed = 1; }
   B.bst += (burning - B.bst) * min(1, dt * 14);
   // the boosters breathe rammed air: the faster the bike is moving when they are lit, the harder they push.
   // So speed built on a flat, or in a stoop with the wings pulled in, is what makes a burn worth having.
-  const thrust = min(k.rocket + k.ram * spd, k.rocketMax) * B.bst;
+  // (in jet form two more burn under the wings: seven tenths as much thrust again, a tank that lasts longer and refills in the air)
+  const thrust = min(k.rocket + k.ram * spd, k.rocketMax) * B.bst * (1 + 0.7 * B.jet);
   _fx += fX * thrust; _fy += fY * thrust; _fz += fZ * thrust;
   B.lk *= exp(-dt * 33); B.lkT += dt;
   B.bog *= exp(-dt * 3.5); B.bury *= exp(-dt * (0.5 + 1.6 * B.thr)); // (buried wheels are dug out with the throttle)
@@ -310,6 +312,11 @@ function stepBike(dt) {
   // little drag, the nose drops and speed builds); letting go spreads them and the speed turns back into lift.
   // B.wdep is whether the wings are unfolded at all, B.tk how far they are tucked, B.wing how much wing is in the air.
   B.wdep += clamp((B.wingOn ? 1 : 0) - B.wdep, -dt * 2, dt * 2);
+  // Jet form: the folding wings give way to one clean swept wing a side with a rocket under each, and a shell closes
+  // round the bike. Less drag, stiffer wings, a later and gentler stall, steadier in rough air, and controls that answer about twice as fast.
+  if (!B.wingOn) B.jetOn = 0;
+  B.jet += clamp((B.jetOn ? 1 : 0) - B.jet, -dt * 1.6, dt * 1.6);
+  const j = B.jet;
   B.tk += clamp((B.wingOn && B.air > 0.7 ? IN.tuck : 0) - B.tk, -dt * 6, dt * 6); // (not in the first moment off a ramp or a runway, when the throttle is still open from the ground)
   // Between spread and tucked the wings can be swept back by hand, a little at a time, the way a swift or a falcon
   // trades span for speed: less area, a shallower lift curve, more drag for the lift made, a later stall, and the nose
@@ -345,16 +352,16 @@ function stepBike(dt) {
     // open the air brake instead: much more drag and a little less lift, for coming down steeply without gaining speed.
     const elT = clamp(IN.brk - push * 0.5 - IN.tuck * 0.9, -1, 1), both = min(IN.brk, push);
     B.eh = abs(elT) > 0.05 && elT * B.wp >= 0 ? B.eh + dt : 0;
-    const er = abs(elT) < abs(B.wp) ? 3 : 0.9 + 5 * min(B.eh, 0.5);
-    B.wp += clamp(elT - B.wp, -dt * er, dt * er); B.wr += clamp(IN.steer - B.wr, -dt * 2.6, dt * 2.6);
+    const er = (abs(elT) < abs(B.wp) ? 3 : 0.9 + 5 * min(B.eh, 0.5)) * (1 + 0.8 * j);
+    B.wp += clamp(elT - B.wp, -dt * er, dt * er); B.wr += clamp(IN.steer - B.wr, -dt * 2.6 * (1 + 1.2 * j), dt * 2.6 * (1 + 1.2 * j));
     B.ab += clamp((both > 0.5 ? 1 : 0) - B.ab, -dt * 3, dt * 3);
     // the lower wings add six tenths as much area again, and their own drag
-    const w = B.wing, qd = 0.6 * as * as, ivx = B.vx / as, ivy = avy / as, ivz = B.vz / as, S = k.wingS * w * (1 + 0.6 * B.flap) * (1 - 0.4 * B.fold), cd0 = (0.035 + 0.03 * B.flap) * (1 - max(0.9 * B.tk, 0.98 * min(1, B.sb * 1.6))) + 0.13 * B.ab;
+    const w = B.wing, qd = 0.6 * as * as, ivx = B.vx / as, ivy = avy / as, ivz = B.vz / as, S = k.wingS * w * (1 + 0.6 * B.flap) * (1 - 0.4 * B.fold), cd0 = (0.035 + 0.03 * B.flap * (1 - 0.7 * j)) * (1 - 0.3 * j) * (1 - max(0.9 * B.tk, 0.98 * min(1, B.sb * 1.6))) + 0.13 * B.ab;
     // ground effect: within a wingspan of the sand the air is squeezed under the wings, so they lift more and drag less for it
-    const ge = clamp(1 - max(_hag - 0.4, 0) / 5.5, 0, 1), ge2 = ge * ge, ki = 0.05 * (1 + 1.22 * fo) * (1 - 0.5 * ge2) * (1 - 0.65 * B.sb);
+    const ge = clamp(1 - max(_hag - 0.4, 0) / 5.5, 0, 1), ge2 = ge * ge, ki = 0.05 * (1 - 0.3 * j) * (1 + 1.22 * fo) * (1 - 0.5 * ge2) * (1 - 0.65 * B.sb);
     B.ge = ge2; B.turb = _turb;
     // angle of attack: how far the nose points above the flight path (the wings sit at a slight angle on the bike)
-    const vf = ivx * fX + ivy * fY + ivz * fZ, vu = ivx * uX + ivy * uY + ivz * uZ, alpha = Math.atan2(-vu, max(vf, 0.05)) + 0.06 + _gst * 0.03, aS = 0.32 + 0.14 * fo - 0.12 * _hi; // (high up the wings let go sooner, and the gusts tip them past it)
+    const vf = ivx * fX + ivy * fY + ivz * fZ, vu = ivx * uX + ivy * uY + ivz * uZ, alpha = Math.atan2(-vu, max(vf, 0.05)) + 0.06 + _gst * 0.03 * (1 - 0.6 * j), aS = 0.32 + 0.14 * fo + 0.08 * j - 0.12 * _hi * (1 - 0.6 * j); // (high up the wings let go sooner, and the gusts tip them past it)
     B.hi = _hi;
     // lift rises with the angle until the wing stalls; drag is the wing's own plus what making lift costs
     let cl = clamp(4.4 * (1 - 0.52 * fo) * alpha, -0.5, 1.35 * (1 - 0.25 * fo)) * (1 + 0.22 * ge2) * (1 - 0.2 * B.ab), cd = cd0 + cl * cl * ki;
@@ -366,10 +373,10 @@ function stepBike(dt) {
     // wing loading: ask the wings for more than about 2.7 g for half a second and the tip sections fold back.
     // They stay folded, with four tenths of the wing gone, until the bike has been slow and gentle for a second.
     const nRaw = qd * S * cl / (k.m * 9.81);
-    B.ovl = nRaw > k.gmax && B.sb < 0.15 ? B.ovl + dt : max(0, B.ovl - dt * 2); if (B.ovl > 0.5) B.folded = 1;
+    B.ovl = nRaw > k.gmax * (1 + 0.6 * j) && B.sb < 0.15 ? B.ovl + dt : max(0, B.ovl - dt * 2); if (B.ovl > 0.5) B.folded = 1;
     if (B.folded && as < 33 && nRaw < 2) { B.ft += dt; if (B.ft > 1) { B.folded = 0; B.ft = 0; B.ovl = 0; } } else B.ft = 0;
     // the wings give rather than pull more than about three g, so a fast pull-out is a long clean arc, not a wall of drag
-    const clG = (3.2 + 2.8 * B.sb) * k.m * 9.81 / (qd * S); if (cl > clG) { cl = clG; cd = cd0 + cl * cl * ki; }
+    const clG = (3.2 + 2.8 * B.sb + 1.5 * j) * k.m * 9.81 / (qd * S); if (cl > clG) { cl = clG; cd = cd0 + cl * cl * ki; }
     const Lf = qd * S * cl, Df = qd * S * cd;
     // lift acts square to the flight path, tilted with the bank
     const cb = cos(B.lean + B.roll), sb = sin(B.lean + B.roll); let lx = uX * cb + rX * sb, ly = uY * cb, lz = uZ * cb + rZ * sb;
@@ -385,13 +392,13 @@ function stepBike(dt) {
       // can. The rider's weight is the fine adjustment on top: forward a few degrees down, back a few degrees up,
       // and back with the stick held is what takes it past the edge (a flare, or a stall on purpose).
       const aT = min(0.2 + B.trim + 0.18 * B.wp, max(aS - 0.05, 0.2 + B.trim)) - 0.045 * IN.lean - 0.08 * B.sw;
-      _tp += ((aT - alpha) * 10 * (1 + 2 * B.sb) - B.q * 4.5) * k.Ip * auth - abs(B.stl) * 1.6 * k.Ip * w;
+      _tp += ((aT - alpha) * 10 * (1 + 2 * B.sb + 0.8 * j) - B.q * 4.5 * (1 + 0.4 * j)) * k.Ip * auth - abs(B.stl) * 1.6 * k.Ip * w;
       // and the bike weathervanes to face where it is going
       // (over the top of a loop the bike is on its back and flying the other way, and with the nose straight up or down there is no heading to hold)
       const inv = cos(B.pitch) < 0 ? -1 : 1; let dy = Math.atan2(B.vx * inv, B.vz * inv) - B.yaw; dy -= round(dy / TAU) * TAU; dy *= sstep(0.1, 0.4, hypot(ivx, ivz));
       // a loop: a whole turn in pitch on the wings
       B.lrot += B.q * dt * (w > 0.5 ? 1 : 0); if (abs(B.lrot) >= TAU) { B.lrot -= (B.lrot > 0 ? 1 : -1) * TAU; B.loops++; }
-      _ty += ((dy + B.wy * 0.45) * 7 - B.r * 3.5 + _gst * 0.9) * k.Iy * auth + B.stl * 1.2 * k.Iy * w; // (the rudder holds the nose off to one side; gusts shove it about)
+      _ty += ((dy + B.wy * 0.45) * 7 - B.r * 3.5 + _gst * 0.9 * (1 - 0.6 * j)) * k.Iy * auth + B.stl * 1.2 * k.Iy * w; // (the rudder holds the nose off to one side; gusts shove it about)
     } else _tp += ((0.2 + B.trim - alpha) * 60 - B.q * 8) * k.Ip * min(1, qd / 220) * w * sstep(18, 24, spd) * B.bst; // on the ground, under rocket power, the tail lifts the nose once there is speed enough to fly: a flat is a runway
   }
   B.vx += _fx / k.m * dt; B.vy += _fy / k.m * dt; B.vz += _fz / k.m * dt;
@@ -402,8 +409,8 @@ function stepBike(dt) {
   if (B.pitch > PI) B.pitch -= TAU; else if (B.pitch < -PI) B.pitch += TAU;
   // lean into turns (visual)
   // on the ground the bike leans into its turns; gliding, steering banks it
-  const leanT = grounded ? clamp(Math.atan(vlong * B.r / 9.81), -0.8, 0.8) : B.wdep > 0.5 ? B.wr * (0.75 + 0.45 * B.tk) * (1 - 0.6 * abs(B.stl)) + B.stl * 0.9 + _gst * 0.12 * B.wing : B.lean * 0.9;
-  B.lean += (leanT - B.lean) * min(1, dt * 4.5);
+  const leanT = grounded ? clamp(Math.atan(vlong * B.r / 9.81), -0.8, 0.8) : B.wdep > 0.5 ? B.wr * (0.75 + 0.45 * B.tk + 0.3 * B.jet) * (1 - 0.6 * abs(B.stl)) + B.stl * 0.9 + _gst * 0.12 * B.wing * (1 - 0.6 * B.jet) : B.lean * 0.9;
+  B.lean += (leanT - B.lean) * min(1, dt * 4.5 * (1 + 0.8 * B.jet));
   // wheels turning; the rear spins up when it breaks traction
   B.spinF += vlong / k.Rf * dt;
   const wT = B.gR > 0 ? vlong / k.Rr * (1 + B.slip * 1.5) : B.wR + (B.thr * 60 - IN.brk * 200) * dt;
