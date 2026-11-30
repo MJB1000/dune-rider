@@ -76,7 +76,7 @@ function soundUpdate(dt, on) {
   // revs follow the rear wheel through an automatic gearbox; the wheel spinning free in the air lets them rise
   const v = abs(B.wR) * BK.Rr;
   let gear = 0; while (gear < 4 && v > GEARS[gear] * 0.86) gear++;
-  const target = B.crash > 0 ? 1500 : 1900 + 7600 * clamp(v / GEARS[gear], 0, 1.05) + B.thr * 500 - B.bog * 1600; // (the engine labours for a moment after a heavy landing)
+  const target = B.crash > 0 ? 1500 : 1900 + 7600 * clamp(v / GEARS[gear], 0, 1.05) + B.thr * 500 - B.bog * 1600 - min(B.sink, 0.14) * 3500; // (the engine labours for a moment after a heavy landing)
   // an upshift cuts the drive for a moment and the revs drop into the next gear
   if (gear !== lastGear) { if (gear > lastGear) shiftT = 0.13; lastGear = gear; }
   shiftT -= dt;
@@ -88,6 +88,6 @@ function soundUpdate(dt, on) {
   aEng.gain.setTargetAtTime(on && !muted ? (0.10 + B.thr * 0.2) * (shiftT > 0 ? 0.3 : 1) : 0, t, shiftT > 0 ? 0.015 : 0.06);
   aHiss.gain.setTargetAtTime(on && !muted && (B.gR > 0 || B.gF > 0) ? min(0.22, B.slip * 0.2 + B.speed * 0.0035) : 0, t, 0.08);
   aRocket.gain.setTargetAtTime(on && !muted ? B.bst * 0.9 : 0, t, 0.04);
-  aWind.gain.setTargetAtTime(on && !muted ? min(0.5, B.speed * B.speed * 0.00045) : 0, t, 0.1);
+  aWind.gain.setTargetAtTime(on && !muted ? min(0.5 + 0.25 * B.tk, B.speed * B.speed * (0.00045 + 0.0002 * B.tk)) : 0, t, 0.1);
   aWindF.frequency.setTargetAtTime(350 + B.speed * 22, t, 0.1);
 }

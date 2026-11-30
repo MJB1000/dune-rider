@@ -7,11 +7,11 @@ const BK = {
   a: 0.72, b: 0.76,                // CoM to front / rear axle along the bike
   L: 0.40, travel: 0.30,           // CoM to axle (suspension fully out), suspension travel
   Rf: 0.35, Rr: 0.33,              // wheel radii
-  k: 11500, k2: 90000, c: 1350,    // spring, bottom-out spring, damper
+  k: 11500, k2: 90000, c: 850,    // spring, bottom-out spring, damper
   Fmax: 1500, P: 27000,            // peak drive force (N) and power (W)
   rocket: 2000, ram: 30, rocketMax: 4000, burn: 3, recharge: 15, // booster: thrust at rest (N), extra per m/s of airspeed, ceiling, seconds of burn in a full tank, seconds to refill it on the ground (three times as long in the air)
   gmax: 2.7, hard: 26, softK: 1,   // what the upgrades change: g the wing tips take before folding, landing speed the bike survives (m/s), how much loose sand slows it
-  reb: 2.4,                        // the dampers resist coming back out this much harder than going in, so a landing stays down
+  reb: 3.4,                        // the dampers resist coming back out this much harder than going in, so a landing stays down
   wingS: 5.5,                      // wing area (m2) when the wings are out
   mu: 0.95, muLat: 0.85, cLat: 2100, crr: 0.055, drag: 0.36, brake: 1100,
 };
@@ -25,10 +25,12 @@ const B = {
   lq: 0, lrel: 0, bury: 0, hi: 0, pl: 0, eh: 0, ab: 0, sb: 0, sv: 0, // (pl: throttle let go once while gliding, so it is now the elevator; eh: how long the elevator has been held; ab: air brake)
   // how the last landing went (0 none, 1 heavy, 2 clean, 3 perfect), nose above the slope when it touched (rad), how deep the wheels are buried, how far into the rough high air
   roll: 0, rd: 0, rolls: 0, lrot: 0, loops: 0, sp: 0, spins: 0, sm: 0, // tricks: barrel roll angle and direction, rolls done, pitch turned through on the wings, loops done, spin left to turn, spins done, superman 0..1
+  zR: 0, zF: 0, sink: 0, sw: 0, // how deep each tyre has sunk into the sand (m), the deeper of the two, how far the wings are swept back by hand (0 to 0.72)
+  lk: 0, lkT: 9, ls: 0, lks: 0, // the rider's heave on the bars: torque still to come, time since the last one, where his weight was, which way the last one went
   wy: 0, yh: 0, rot: 0, flips: 0, free: 0, imp: 0, bog: 0, // rudder, heading hold, pitch turned through this airtime, flips landed, flip armed, impact speed, landing bog
 };
 // input: throttle 0..1, brake 0..1, steer -1..1
-const IN = { thr: 0, brk: 0, steer: 0, boost: 0, yaw: 0, lean: 0, tuck: 0, trick: 0, grab: 0 }; // trick: a double tap left or right (-1, 1), taken once; grab: both fin keys held // tuck: wings pulled in for a dive (F held); // lean: rider's weight, +1 forward, -1 back
+const IN = { thr: 0, brk: 0, steer: 0, boost: 0, yaw: 0, lean: 0, tuck: 0, trick: 0, grab: 0, sweep: 0 }; // sweep: how far the wings are swept back by hand, 0 spread to 1 swept; // trick: a double tap left or right (-1, 1), taken once; grab: both fin keys held // tuck: wings pulled in for a dive (F held); // lean: rider's weight, +1 forward, -1 back
 
 function resetBike(x, z, yaw) {
   B.x = x; B.z = z; B.y = heightAt(x, z) + BK.L + BK.Rr + 0.05; B.vx = B.vy = B.vz = 0; B.yaw = yaw; B.pitch = 0; B.q = B.r = 0;
@@ -36,6 +38,7 @@ function resetBike(x, z, yaw) {
   B.ct = 0; B.lift = 0; B.flap = 0; B.flapOn = 0; B.ps = 0; B.pre = 0; B.soft = 0; B.stl = 0; B.ovl = 0; B.folded = 0; B.fold = 0; B.ft = 0; B.turb = 0; B.ge = 0;
   B.wy = 0; B.yh = 0; B.rot = 0; B.flips = 0; B.free = 0; B.imp = 0; B.bog = 0; B.lq = 0; B.lrel = 0; B.bury = 0; B.hi = 0; B.pl = 0; B.eh = 0; B.ab = 0; B.sb = 0; B.sv = 0;
   B.roll = 0; B.rd = 0; B.rolls = 0; B.lrot = 0; B.loops = 0; B.sp = 0; B.spins = 0; B.sm = 0; IN.trick = 0;
+  B.lk = 0; B.lkT = 9; B.ls = 0; B.lks = 0; B.zR = 0; B.zF = 0; B.sink = 0; B.sw = 0;
 }
 
 // ---- the air itself. A steady wind blows toward +x: it is pushed up the windward faces of the dunes (ridge lift) and
@@ -120,7 +123,7 @@ function stepCrash(dt) {
 let _fx, _fy, _fz, _tp, _ty;
 // one wheel: zw = position along the bike, R = radius, st = steering angle, drive = requested drive force along the wheel, brk = brake force
 // returns suspension compression; sets _wg (normal load) and _ws (fraction of the requested drive that the sand could not take)
-let _wg = 0, _ws = 0, _lat = 1, _soft = 0; // _lat: sideways grip scale for the wheel about to be stepped; _soft: softest sand under either wheel this step
+let _wg = 0, _ws = 0, _lat = 1, _soft = 0, _z = 0; // _lat: sideways grip scale for the wheel about to be stepped; _soft: softest sand under either wheel this step
 function wheel(zw, R, st, drive, brk, fX, fY, fZ, uX, uY, uZ, rX, rZ) {
   const k = BK, ax = B.x + fX * zw - uX * k.L, ay = B.y + fY * zw - uY * k.L, az = B.z + fZ * zw - uZ * k.L;
   const pen = heightAt(ax, az) + R - ay;
@@ -136,6 +139,9 @@ function wheel(zw, R, st, drive, brk, fX, fY, fZ, uX, uY, uZ, rX, rZ) {
   // against, windward faces are a wind-packed crust that rolls easy and grips, pans and ramps are hardpack
   const pack = RMK[(round(ax * 0.5) & HM) + (round(az * 0.5) & HM) * HN], lee = nx / max(ny, 0.3), soft = sstep(0.2, 0.5, lee) * (1 - pack) * k.softK, firm = lee < -0.05 ? 1 - pack : 0, grip = (1 - 0.22 * soft) * (1 + 0.1 * firm);
   if (soft > _soft) _soft = soft;
+  // Loose sand lying on a slope is already part of the way to sliding (it lets go altogether at about 32 degrees), so it
+  // has less left to give a tyre that pushes against the hill: climbing, braking on the way down, or holding a line across.
+  const slopeK = 1 - 0.42 * soft * min(hypot(nx, nz) / max(ny, 0.3) / 0.62, 1);
   if (vn < -k.hard * (1 + 0.35 * soft) && B.air > 0.3) B.hard = 1; // (loose sand forgives a harder hit) // came down flat from too high
   if (B.air > 0.2 && -vn > B.imp) B.imp = -vn; // how hard this landing hit
   let Fs = k.k * comp + (comp > k.travel ? k.k2 * (comp - k.travel) : 0) - k.c * (vn > 0 ? k.reb : 1) * vn;
@@ -149,12 +155,20 @@ function wheel(zw, R, st, drive, brk, fX, fY, fZ, uX, uY, uZ, rX, rZ) {
   // along the wheel: drive, brake, rolling resistance of soft sand; limited by grip
   // packed sand (ramps and pans) drags far less than soft sand
   const roll = clamp(vl * 2, -1, 1);
-  let Fl = drive - (brk + min(0.6, k.crr * (1 - 0.6 * pack) * (1 + 3.2 * soft) * (1 - 0.3 * firm) * (1 + 3 * B.bog) * (1 + 2.5 * B.bury)) * Fs) * roll; // (a wheel that has just landed is dug in)
-  const lim = k.mu * Fs * grip;
+  const lim = k.mu * Fs * grip * (drive * hy > 0 || brk * roll * hy < 0 ? slopeK : 1);
+  // How deep the tyre sits (Bekker's pressure and sinkage law for dry sand, a 10 cm tyre): deeper with more load, deeper
+  // still as it spins (a spinning tyre digs), and shallower at speed, when it planes over the top. It is what the sand's
+  // drag comes from, so a heavy, slow, spinning wheel bogs and a light fast one skims.
+  const u = min(abs(drive) / max(lim, 1), 0.98), sl = -Math.log(1 - u) * 0.12;
+  _z += (soft * 0.065 * Math.pow(min(Fs, 6000) / 1000, 0.625) * (1 + 1.4 * sl) * (1 - 0.45 * sstep(8, 25, abs(vl))) - _z) * 0.04;
+  const sr = _z / 0.065;
+  let Fl = drive - (brk + min(0.62, (k.crr * (1 - 0.6 * pack) * (1 - 0.3 * firm) + 0.17 * sr * sr * 1000 / max(Fs, 500)) * (1 + 3 * B.bog) * (1 + 2.5 * B.bury)) * Fs) * roll; // (a wheel that has just landed is dug in)
   if (drive > lim) _ws = (drive - lim) / drive;
   Fl = clamp(Fl, -lim, lim);
-  // sideways: the tyre resists sliding until it lets go
-  const gq = k.muLat * Fs * grip * _lat, Fq = clamp(-vs * k.cLat, -gq, gq);
+  // sideways: the tyre resists sliding until it lets go. Grip spent driving or braking is not there for cornering,
+  // loose sand gives under a side load before it grips, and on a soft slope it shears away downhill.
+  const gq = k.muLat * Fs * grip * _lat * sqrt(max(0.3, 1 - (Fl / max(lim, 1)) * (Fl / max(lim, 1)))), gs = gq * slopeK;
+  let Fq = clamp(-vs * k.cLat * (1 - 0.45 * soft), -gq, gq); if (Fq * ly > gs) Fq = gs; else if (Fq * ly < -gs && ly < 0) Fq = -gs;
   const Fx = nx * Fs + hx * Fl + lx * Fq, Fy = ny * Fs + hy * Fl + ly * Fq, Fz = nz * Fs + hz * Fl + lz * Fq;
   _fx += Fx; _fy += Fy; _fz += Fz;
   // torque about the CoM from this contact point
@@ -194,9 +208,9 @@ function stepBike(dt) {
   // the rider rolls off the throttle as the front comes up, and eases it in a turn so the front tyre keeps its bite
   const drive = B.thr * (1 - B.cut) * (1 - 0.6 * B.bog) * (1 - 0.45 * B.bury) * (1 - 0.4 * B.sf * sstep(4, 9, vlong) * (1 - B.ps)) * min(k.Fmax, k.P / max(vlong, 1));
   _soft = 0; _lat = 1 - 0.72 * B.ps; _T += dt;
-  B.cR = wheel(-k.b, k.Rr, 0, drive, IN.brk * k.brake * 0.45 * (1 - B.ps), fX, fY, fZ, uX, uY, uZ, rX, rZ); B.gR = _wg; B.slip = max(_ws, B.ps * 0.7);
-  _lat = 1;
-  B.cF = wheel(k.a, k.Rf, B.steer, 0, IN.brk * k.brake * (1 - B.ps), fX, fY, fZ, uX, uY, uZ, rX, rZ); B.gF = _wg;
+  _z = B.zR; B.cR = wheel(-k.b, k.Rr, 0, drive, IN.brk * k.brake * 0.45 * (1 - B.ps), fX, fY, fZ, uX, uY, uZ, rX, rZ); B.gR = _wg; B.slip = max(_ws, B.ps * 0.7); B.zR = _wg > 0 ? _z : 0;
+  _lat = 1; _z = B.zF;
+  B.cF = wheel(k.a, k.Rf, B.steer, 0, IN.brk * k.brake * (1 - B.ps), fX, fY, fZ, uX, uY, uZ, rX, rZ); B.gF = _wg; B.zF = _wg > 0 ? _z : 0; B.sink = max(B.zR, B.zF);
   B.soft += (_soft - B.soft) * min(1, dt * 8);
   const grounded = B.gR > 0 || B.gF > 0;
   // air drag
@@ -217,7 +231,10 @@ function stepBike(dt) {
     // weight forward as the bike leaves the ground soaks up the lip: less height, nose held down
     if (B.air === 0 && IN.lean > 0 && B.vy > 1) B.vy *= 1 - 0.28 * IN.lean;
     B.pre = 0;
-    _tp += mix(B.thr * 1.0 - IN.brk * 1.8 - IN.lean * 0.8 + dp * 3.5 - B.q * 2.2, inp ? (inp * 5.5 - B.q) * 7 : (dp - IN.lean * 0.4) * 14 - B.q * 6, fl) * k.Ip * (1 - B.wing);
+    // The rider's weight is the main control in the air: held, it turns the bike over at up to about 160 degrees a second,
+    // and the more of it he uses the less the bike levels itself. Hands off, it still eases toward its flight path.
+    const al = abs(IN.lean);
+    _tp += mix(B.thr * 1.0 - IN.brk * 1.8 - IN.lean * 4.5 + dp * 2.0 * (1 - al) - B.q * 1.5, inp ? (inp * 5.5 - B.q) * 7 : (dp * 9 - B.q * 4.5) * (1 - al) - (IN.lean * 3.2 + B.q * al) * 5, fl) * k.Ip * (1 - B.wing);
     B.rot += B.q * dt * (1 - B.wing); // (turning over on the wings is a loop, counted further down, not a flip)
     // steering whips the bike round in the air; hands off, it swings back to face the way it is travelling, ready to land.
     // The tail fin (Q and E) turns it flat and slowly, like a helicopter's pedals, and the heading it is left on is held for a moment.
@@ -254,14 +271,20 @@ function stepBike(dt) {
     B.air = 0; B.imp = 0; B.rot = 0; B.free = 0; B.yh = 0; B.roll = 0; B.rd = 0; B.sp = 0; B.sm = 0; B.lrot = 0; IN.trick = 0;
     // the rider keeps a looping wheelie from going all the way over
     groundNormal(B.x, B.z);
-    const rel = B.pitch - Math.asin(clamp(_gn[0] * -sy + _gn[2] * -cy, -1, 1)), over = rel - 0.6;
-    B.cut = B.gF === 0 ? clamp((rel - 0.3) / 0.3, 0, 1) : 0;
-    if (over > 0 && B.gF === 0) _tp -= over * 2400 + max(B.q, 0) * 320;
+    // (with his weight held back he has asked for the wheelie, so he lets it come up much further before he saves it: past about sixty degrees it is his to hold or lose)
+    const wb = 0.45 * max(-IN.lean, 0), rel = B.pitch - Math.asin(clamp(_gn[0] * -sy + _gn[2] * -cy, -1, 1)), over = rel - 0.6 - wb;
+    B.cut = B.gF === 0 ? clamp((rel - 0.3 - wb) / 0.3, 0, 1) : 0;
+    if (over > 0 && B.gF === 0) _tp -= (over * 2400 + max(B.q, 0) * 320) * (1 - 0.5 * max(-IN.lean, 0));
     // at walking pace the rider can foot-pivot the bike round
     // rider weight: forward loads the front tyre, back unloads it and loads the rear. Held back, he also crouches and
     // winds up the suspension; letting go springs the bike off the ground, which on a lip is extra height.
-    _tp -= IN.lean * 240;
-    if (IN.lean < -0.3) B.pre = min(1, B.pre + dt * 2.5); else { if (B.pre > 0.15) { B.vy += 2.6 * B.pre; B.q += 0.5 * B.pre; } B.pre = 0; }
+    // Throwing his weight is also a heave on the bars: a short hard kick the moment he moves, then the steady shift.
+    _tp -= IN.lean * (IN.lean < 0 ? 480 : 420);
+    const ls = IN.lean > 0.5 ? 1 : IN.lean < -0.5 ? -1 : 0;
+    if (ls && ls !== B.ls && (B.lkT > 0.5 || ls === -B.lks)) { B.lk = -ls * 2000; B.lkT = 0; B.lks = ls; }
+    B.ls = ls; _tp += B.lk;
+    // Held back he crouches and loads the springs; letting go springs the bike up, nose first. Throwing the weight forward as he lets go brings the back up after it: a level hop.
+    if (IN.lean < -0.3) B.pre = min(1, B.pre + dt * 3.5); else { if (B.pre > 0.15) { if (IN.lean > 0.3) { B.vy += 3.6 * B.pre; B.q -= 0.4 * B.pre; } else { B.vy += 3.2 * B.pre; B.q += 0.9 * B.pre; } } B.pre = 0; }
     // in a power slide he kicks the tail out and holds it about twenty-five degrees off the direction of travel
     if (B.ps > 0) _ty += B.ps * (IN.steer * 3.2 - Math.atan2(B.vx * rX + B.vz * rZ, max(vlong, 1)) * -8 - B.r * 1.5) * k.Iy;
     if (abs(vlong) < 2.5) _ty += IN.steer * 2.2 * k.Iy * (1 - abs(vlong) / 2.5);
@@ -279,6 +302,7 @@ function stepBike(dt) {
   // So speed built on a flat, or in a stoop with the wings pulled in, is what makes a burn worth having.
   const thrust = min(k.rocket + k.ram * spd, k.rocketMax) * B.bst;
   _fx += fX * thrust; _fy += fY * thrust; _fz += fZ * thrust;
+  B.lk *= exp(-dt * 33); B.lkT += dt;
   B.bog *= exp(-dt * 3.5); B.bury *= exp(-dt * (0.5 + 1.6 * B.thr)); // (buried wheels are dug out with the throttle)
   B.wy += clamp((grounded ? 0 : IN.yaw) - B.wy, -dt * 4, dt * 4);
   // ---- wings: they take about half a second to fold out or away
@@ -286,22 +310,28 @@ function stepBike(dt) {
   // little drag, the nose drops and speed builds); letting go spreads them and the speed turns back into lift.
   // B.wdep is whether the wings are unfolded at all, B.tk how far they are tucked, B.wing how much wing is in the air.
   B.wdep += clamp((B.wingOn ? 1 : 0) - B.wdep, -dt * 2, dt * 2);
-  B.tk += clamp((B.wingOn && B.air > 0.7 ? IN.tuck : 0) - B.tk, -dt * 2.5, dt * 2.5); // (not in the first moment off a ramp or a runway, when the throttle is still open from the ground)
-  B.wing += clamp(B.wdep * (1 - 0.88 * B.tk) - B.wing, -dt * (B.tk > 0.5 ? 4 : 2.5), dt * (2.5 + 2 * B.sb)); // (they snap shut for a stoop, and snap open out of a fast one)
+  B.tk += clamp((B.wingOn && B.air > 0.7 ? IN.tuck : 0) - B.tk, -dt * 6, dt * 6); // (not in the first moment off a ramp or a runway, when the throttle is still open from the ground)
+  // Between spread and tucked the wings can be swept back by hand, a little at a time, the way a swift or a falcon
+  // trades span for speed: less area, a shallower lift curve, more drag for the lift made, a later stall, and the nose
+  // trims down. Spread is the slow floating glide; swept is fast and flat.
+  B.sw += clamp((B.wingOn ? 0.72 * IN.sweep : 0) - B.sw, -dt * 1.6, dt * 1.6);
+  const fo = max(B.tk, B.sw);
+  B.wing += clamp(B.wdep * (1 - 0.88 * fo) - B.wing, -dt * (B.tk > 0.5 ? 6 : 2.5), dt * (2.5 + 4.5 * B.sb)); // (they snap shut for a stoop, and snap open out of a fast one)
   // The stoop. Pulled in, the bike tips over and falls like a peregrine: nose about seventy degrees down (brake holds
   // it shallower, steering swings the dive round), almost no drag, so the speed goes on building for as long as there
   // is height to spend. The speed it reaches charges B.sb. Spread the wings and that charge is what the pull-out is
   // made of: for a few seconds the wings take five g without folding and waste very little, so the dive comes
   // back as a zoom climb.
-  if (B.tk > 0.3 && !grounded) {
+  if (B.tk > 0.1 && !grounded) {
     B.sv = max(B.sv, spd); B.sb = max(B.sb, sstep(30, 70, spd));
     // (and he drives it down, the way a falcon beats its wings into the top of a stoop: a quarter of a g more along the nose, rising to six tenths as the speed comes)
-    const pump = (0.25 + 0.35 * sstep(40, 90, spd)) * 9.81 * k.m * B.tk * sstep(0.3, 0.8, -B.pitch); _fx += fX * pump; _fy += fY * pump; _fz += fZ * pump;
-    let ds = -1.2 + 0.55 * IN.brk - B.pitch; ds -= round(ds / TAU) * TAU;
-    _tp += (ds * 9 - B.q * 5) * k.Ip * B.tk * B.wdep;
-    _ty += (IN.steer * 0.9 - B.r * 1.5) * k.Iy * B.tk * B.wdep;
+    const pump = (0.25 + 0.35 * sstep(40, 90, spd) + 0.2 * push) * 9.81 * k.m * B.tk * sstep(0.3, 0.8, -B.pitch); _fx += fX * pump; _fy += fY * pump; _fz += fZ * pump;
+    // (the dive answers at once: over in a third of a second, brake holds it shallow at about 35 degrees, forward steepens it to nearly straight down, and steering swings it round at up to 70 degrees a second)
+    let ds = -1.2 + 0.6 * IN.brk - 0.3 * push - B.pitch; ds -= round(ds / TAU) * TAU;
+    _tp += (ds * 42 - B.q * 11) * k.Ip * B.tk * B.wdep;
+    _ty += (IN.steer * 6 * (1 - 0.45 * sstep(40, 90, spd)) - B.r * 4) * k.Iy * B.tk * B.wdep;
   } else { B.sb = max(0, B.sb - dt * (grounded ? 2 : B.wing > 0.8 ? 0.06 + 0.4 * (1 - sstep(30, 50, spd)) : 0)); if (B.sb === 0) B.sv = 0; } // (the charge lasts for as long as the speed does)
-  B.flap += clamp((B.flapOn ? B.wdep * (1 - B.tk) : 0) - B.flap, -dt * (B.tk > 0.5 ? 4 : 2), dt * (2 + 2 * B.sb)); // the lower pair of wings: they come in for a stoop with the upper pair
+  B.flap += clamp((B.flapOn ? B.wdep * (1 - fo) : 0) - B.flap, -dt * (B.tk > 0.5 ? 4 : 2), dt * (2 + 2 * B.sb)); // the lower pair of wings: they come in for a stoop with the upper pair
   B.lift = 0; B.turb = 0; B.ge = 0;
   if (B.wing <= 0.02) { B.folded = 0; B.ovl = 0; B.stl = 0; }
   B.fold += clamp(B.folded - B.fold, -dt * 2, dt * 4);
@@ -321,13 +351,13 @@ function stepBike(dt) {
     // the lower wings add six tenths as much area again, and their own drag
     const w = B.wing, qd = 0.6 * as * as, ivx = B.vx / as, ivy = avy / as, ivz = B.vz / as, S = k.wingS * w * (1 + 0.6 * B.flap) * (1 - 0.4 * B.fold), cd0 = (0.035 + 0.03 * B.flap) * (1 - max(0.9 * B.tk, 0.98 * min(1, B.sb * 1.6))) + 0.13 * B.ab;
     // ground effect: within a wingspan of the sand the air is squeezed under the wings, so they lift more and drag less for it
-    const ge = clamp(1 - max(_hag - 0.4, 0) / 5.5, 0, 1), ge2 = ge * ge, ki = 0.05 * (1 - 0.5 * ge2) * (1 - 0.65 * B.sb);
+    const ge = clamp(1 - max(_hag - 0.4, 0) / 5.5, 0, 1), ge2 = ge * ge, ki = 0.05 * (1 + 1.22 * fo) * (1 - 0.5 * ge2) * (1 - 0.65 * B.sb);
     B.ge = ge2; B.turb = _turb;
     // angle of attack: how far the nose points above the flight path (the wings sit at a slight angle on the bike)
-    const vf = ivx * fX + ivy * fY + ivz * fZ, vu = ivx * uX + ivy * uY + ivz * uZ, alpha = Math.atan2(-vu, max(vf, 0.05)) + 0.06 + _gst * 0.03, aS = 0.32 - 0.12 * _hi; // (high up the wings let go sooner, and the gusts tip them past it)
+    const vf = ivx * fX + ivy * fY + ivz * fZ, vu = ivx * uX + ivy * uY + ivz * uZ, alpha = Math.atan2(-vu, max(vf, 0.05)) + 0.06 + _gst * 0.03, aS = 0.32 + 0.14 * fo - 0.12 * _hi; // (high up the wings let go sooner, and the gusts tip them past it)
     B.hi = _hi;
     // lift rises with the angle until the wing stalls; drag is the wing's own plus what making lift costs
-    let cl = clamp(4.4 * alpha, -0.5, 1.35) * (1 + 0.22 * ge2) * (1 - 0.2 * B.ab), cd = cd0 + cl * cl * ki;
+    let cl = clamp(4.4 * (1 - 0.52 * fo) * alpha, -0.5, 1.35 * (1 - 0.25 * fo)) * (1 + 0.22 * ge2) * (1 - 0.2 * B.ab), cd = cd0 + cl * cl * ki;
     if (alpha > aS) { cl *= max(0.45, 1 - (alpha - aS) * 3); cd += (alpha - aS) * 1.5; }
     // stall: past that angle the wings let go, and never both at once. One drops, the bike rolls and yaws toward it and
     // the nose falls. It flies again once the angle is back under control, which means letting the nose go down.
@@ -339,7 +369,7 @@ function stepBike(dt) {
     B.ovl = nRaw > k.gmax && B.sb < 0.15 ? B.ovl + dt : max(0, B.ovl - dt * 2); if (B.ovl > 0.5) B.folded = 1;
     if (B.folded && as < 33 && nRaw < 2) { B.ft += dt; if (B.ft > 1) { B.folded = 0; B.ft = 0; B.ovl = 0; } } else B.ft = 0;
     // the wings give rather than pull more than about three g, so a fast pull-out is a long clean arc, not a wall of drag
-    const clG = (3.2 + 1.8 * B.sb) * k.m * 9.81 / (qd * S); if (cl > clG) { cl = clG; cd = cd0 + cl * cl * ki; }
+    const clG = (3.2 + 2.8 * B.sb) * k.m * 9.81 / (qd * S); if (cl > clG) { cl = clG; cd = cd0 + cl * cl * ki; }
     const Lf = qd * S * cl, Df = qd * S * cd;
     // lift acts square to the flight path, tilted with the bank
     const cb = cos(B.lean + B.roll), sb = sin(B.lean + B.roll); let lx = uX * cb + rX * sb, ly = uY * cb, lz = uZ * cb + rZ * sb;
@@ -354,7 +384,7 @@ function stepBike(dt) {
       // Held right back, the elevator stops just short of the stall, so the stick alone flies the slowest the wings
       // can. The rider's weight is the fine adjustment on top: forward a few degrees down, back a few degrees up,
       // and back with the stick held is what takes it past the edge (a flare, or a stall on purpose).
-      const aT = min(0.2 + B.trim + 0.18 * B.wp, max(aS - 0.05, 0.2 + B.trim)) - 0.045 * IN.lean;
+      const aT = min(0.2 + B.trim + 0.18 * B.wp, max(aS - 0.05, 0.2 + B.trim)) - 0.045 * IN.lean - 0.08 * B.sw;
       _tp += ((aT - alpha) * 10 * (1 + 2 * B.sb) - B.q * 4.5) * k.Ip * auth - abs(B.stl) * 1.6 * k.Ip * w;
       // and the bike weathervanes to face where it is going
       // (over the top of a loop the bike is on its back and flying the other way, and with the nose straight up or down there is no heading to hold)
@@ -372,7 +402,7 @@ function stepBike(dt) {
   if (B.pitch > PI) B.pitch -= TAU; else if (B.pitch < -PI) B.pitch += TAU;
   // lean into turns (visual)
   // on the ground the bike leans into its turns; gliding, steering banks it
-  const leanT = grounded ? clamp(Math.atan(vlong * B.r / 9.81), -0.8, 0.8) : B.wdep > 0.5 ? B.wr * 0.75 * (1 - 0.6 * abs(B.stl)) + B.stl * 0.9 + _gst * 0.12 * B.wing : B.lean * 0.9;
+  const leanT = grounded ? clamp(Math.atan(vlong * B.r / 9.81), -0.8, 0.8) : B.wdep > 0.5 ? B.wr * (0.75 + 0.45 * B.tk) * (1 - 0.6 * abs(B.stl)) + B.stl * 0.9 + _gst * 0.12 * B.wing : B.lean * 0.9;
   B.lean += (leanT - B.lean) * min(1, dt * 4.5);
   // wheels turning; the rear spins up when it breaks traction
   B.spinF += vlong / k.Rf * dt;

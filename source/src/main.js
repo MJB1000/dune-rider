@@ -312,7 +312,7 @@ const has = (i) => FREE || SAVE.total >= KIT[i][0];
 const UPG = [['Boost tank', 'longer burn'], ['Wing spars', 'tips fold later'], ['Suspension', 'harder landings'], ['Engine', 'more power'], ['Paddle tyres', 'loose sand']], COST = [20, 50, 120];
 const applyUp = () => { const u = SAVE.up; BK.burn = [3, 3.6, 4.2, 5][u[0]]; BK.gmax = [2.7, 3.1, 3.5, 4][u[1]]; BK.hard = [26, 29, 32, 36][u[2]]; BK.P = 27000 * (1 + 0.08 * u[3]); BK.Fmax = 1500 * (1 + 0.08 * u[3]); BK.softK = [1, 0.7, 0.4, 0.1][u[4]]; };
 applyUp();
-let bigT = 0, bigText = '', trick = 0, nRoll = 0, nLoop = 0, nSpin = 0, smT = 0, tapD = 0, tapT = 0, camLp = 0, pPrev = 0;
+let bigT = 0, bigText = '', trick = 0, nRoll = 0, nLoop = 0, nSpin = 0, smT = 0, tapD = 0, tapT = 0, camLp = 0, pPrev = 0, swT = 0, swL = 0, dvF = 0, tkPrev = 0;
 const big = (t) => { bigText = t; bigT = 5; };
 const earn = (sec) => { const was = SAVE.total; SAVE.bank += sec; SAVE.total += sec; for (const k of KIT) if (was < k[0] && SAVE.total >= k[0] && !FREE) big('UNLOCKED: ' + k[1] + '  (' + k[2] + ')'); saveNow(); };
 const buy = (i) => { const lv = SAVE.up[i]; if (lv > 2 || SAVE.bank < COST[lv]) return; SAVE.bank -= COST[lv]; SAVE.up[i] = lv + 1; applyUp(); saveNow(); shop(); };
@@ -371,6 +371,10 @@ addEventListener('keydown', (e) => {
     fT = performance.now(); fW = B.wingOn; fF = B.flapOn; fTemp = 0;
     if (!fW) { B.wingOn = 1; B.flapOn = 0; soundWings(1); say('wings out'); }
   }
+  else if ((e.code === 'KeyV' || e.code === 'KeyG') && playing && !e.repeat && B.crash <= 0) {
+    // the wings sweep by hand: V back a notch, G out a notch (eight notches); held, they keep moving
+    if (!B.wingOn) say('wings are away (F)'); else { IN.sweep = clamp(round((IN.sweep + (e.code === 'KeyV' ? 0.125 : -0.125)) * 8) / 8, 0, 1); swT = performance.now(); say('wing span ' + round(100 - 63 * IN.sweep) + '%'); }
+  }
   else if (e.code === 'KeyM') muted = !muted;
   else if ((e.code === 'KeyZ' || e.code === 'KeyX') && playing) { B.trim = clamp(B.trim + (e.code === 'KeyZ' ? 0.012 : -0.012), -0.084, 0.108); say('trim ' + (B.trim > 0.001 ? 'nose up ' : B.trim < -0.001 ? 'nose down ' : 'level ') + abs(round(B.trim / 0.012))); }
   else if (e.code === 'KeyC') { pov = !pov; say(pov ? 'rider view' : 'chase view'); }
@@ -385,7 +389,7 @@ addEventListener('keyup', (e) => {
     const held = performance.now() - fT; fT = -1;
     if (!playing || B.crash > 0) return;
     if (!fW) { if (held > 300) { B.wingOn = 0; B.flapOn = 0; soundWings(0); say('wings away'); } }            // was away: a hold puts them back, a tap leaves the main wings out
-    else if (fTemp) say('wings spread');                                                                         // was out and held: that was a dive, they spread again
+    else if (fTemp) say(B.sv > 30 ? 'stoop ' + round(B.sv * 3.6) + ' km/h' : 'wings spread');                                                                         // was out and held: that was a dive, they spread again
     else if (!fF && has(3)) { B.flapOn = 1; soundWings(1); say('second wings out'); }                                     // tap with the main wings out: add the lower pair
     else { B.wingOn = 0; B.flapOn = 0; soundWings(0); say('wings away'); }                                      // tap with both out: all away
   }
@@ -404,6 +408,8 @@ function readInput() {
   st = clamp(st + tSteer, -1, 1);
   IN.thr = thr; IN.brk = brk; IN.steer = st;
   // rider weight: I forward, K back; the right stick on a gamepad
+  { const n = performance.now(), fd = min(0.05, (n - swL) / 1000), pd = gp ? (gp.buttons[13] && gp.buttons[13].pressed ? 1 : 0) - (gp.buttons[12] && gp.buttons[12].pressed ? 1 : 0) : 0, sd = pd || (n - swT > 250 ? (K.KeyV ? 1 : 0) - (K.KeyG ? 1 : 0) : 0); swL = n;
+    if (!B.wingOn) IN.sweep = 0; else if (sd) IN.sweep = clamp(IN.sweep + sd * 0.7 * fd, 0, 1); }
   IN.lean = clamp((K.KeyI ? 1 : 0) - (K.KeyK ? 1 : 0) + (gp && abs(gp.axes[3]) > 0.2 ? -gp.axes[3] : 0) + tLean, -1, 1);
   // tail fin: Q swings the nose left, E right; the shoulder buttons on a gamepad
   IN.yaw = clamp((K.KeyE ? 1 : 0) - (K.KeyQ ? 1 : 0) + (gp ? (gp.buttons[5] && gp.buttons[5].pressed ? 1 : 0) - (gp.buttons[4] && gp.buttons[4].pressed ? 1 : 0) : 0), -1, 1);
@@ -413,7 +419,7 @@ function readInput() {
   if (benching) {
     // the scripted ride: flat out, weaving, a boost and a glide, half in each view
     const w = sin(benchT * 0.9); IN.thr = B.wingOn ? 0 : 1; IN.brk = 0; IN.steer = w > 0.6 ? 1 : w < -0.6 ? -1 : 0;
-    IN.boost = (benchT > 6 && benchT < 8) || (benchT > 17 && benchT < 19) ? 1 : 0; IN.yaw = 0; IN.lean = 0; IN.tuck = 0; B.wingOn = B.air > 0.5 ? 1 : B.air === 0 ? 0 : B.wingOn; pov = benchT < 15;
+    IN.boost = (benchT > 6 && benchT < 8) || (benchT > 17 && benchT < 19) ? 1 : 0; IN.yaw = 0; IN.lean = 0; IN.tuck = 0; IN.sweep = 0; B.wingOn = B.air > 0.5 ? 1 : B.air === 0 ? 0 : B.wingOn; pov = benchT < 15;
   }
 }
 
@@ -478,7 +484,7 @@ function frame(now) {
   // ---- wings. Each side unfolds in order: the root section flips up and out from the front of the bike, then the
   // middle and tip sections open like a folding rule. The tail fins swing up off the rear fender.
   {
-    const wg = max(0, B.wing - 0.12 * B.tk), e1 = sstep(0, 0.5, wg), e2 = sstep(0.28, 0.68, wg), e3 = sstep(0.35, 0.8, wg), e4 = sstep(0.55, 1, wg) * (1 - 0.93 * B.fold); // (overloaded, the tip sections fold back)
+    const wg = max(0, B.wing - 0.12 * max(B.tk, B.sw)), e1 = sstep(0, 0.5, wg), e2 = sstep(0.28, 0.68, wg), e3 = sstep(0.35, 0.8, wg), e4 = sstep(0.55, 1, wg) * (1 - 0.93 * B.fold); // (overloaded, the tip sections fold back)
     for (let k = 0; k < 2; k++) {
       const sd = k ? -1 : 1, W = WINGS[k];
       // root section: stowed it hangs beside the front wheel like a leg shield; it flips up and out from a hinge on
@@ -593,7 +599,7 @@ function frame(now) {
       }
       // (see below for the rockets' own blast)
   // roost: sand thrown up and back off the paddles, heavier under power and wheelspin
-      rAcc += clamp((B.slip * 280 + B.thr * abs(B.vlong) * 3.5) * (1 + 1.5 * B.soft), 0, 380) * dt; // soft sand throws more
+      rAcc += clamp((B.slip * 280 + B.thr * abs(B.vlong) * 3.5) * (1 + 1.5 * B.soft + 9 * B.sink), 0, 420) * dt; // soft sand throws more
       while (rAcc >= 1) {
         rAcc -= 1; const k = 2.5 + B.slip * 7 + rnd() * 4, sd = (rnd() - 0.5) * 2;
         puff(wx + rX * sd * 0.04, wy + 0.06, wz + rZ * sd * 0.04, B.vx * 0.55 - sy * k + rX * sd, 2.5 + rnd() * 4 + B.slip * 4.5, B.vz * 0.55 - cy * k + rZ * sd, 0.55 + rnd() * 0.6, 0.045 + rnd() * 0.06, -9.8, 0.7, 0.8, 0.35);
@@ -602,7 +608,7 @@ function frame(now) {
     if (B.land > 0) {
       soundThump(B.land);
       // the view drops with the hit and shakes; a hard landing throws a skirt of heavy sand as well as dust
-      camDropV -= B.land * 2.6; shk = min(1.3, shk + B.land);
+      camDropV -= B.land * 3.8; shk = min(1.3, shk + B.land);
       for (let i = 0; i < 46 * max(B.land - 0.3, 0); i++) { const a = rnd() * TAU, k = 3 + rnd() * 5; puff(B.x + sin(a) * 0.4, B.y - 0.6, B.z + cos(a) * 0.4, B.vx * 0.5 + sin(a) * k, 2 + rnd() * 4 * B.land, B.vz * 0.5 + cos(a) * k, 0.6 + rnd() * 0.6, 0.05 + rnd() * 0.07, -9.8, 0.7, 0.8, 0.35); }
       for (let i = 0; i < 26 * B.land + 8; i++) { const a = rnd() * TAU, k = 2 + rnd() * 4; puff(B.x + sin(a) * 0.5, B.y - 0.55, B.z + cos(a) * 0.5, B.vx * 0.4 + sin(a) * k, 0.5 + rnd() * 2, B.vz * 0.4 + cos(a) * k, 1.4 + rnd() * 1.2, 0.25 + rnd() * 0.2); }
       B.land = 0;
@@ -645,13 +651,18 @@ function frame(now) {
 
   // rough air comes through the bars
   if (B.turb > 0.5 && B.wing > 0.3 && B.air > 0.3) shk = max(shk, min(0.5, (B.turb - 0.5) * 0.3));
+  // ---- the stoop: the view widens and the bars buzz as the speed comes, worse close to the ground; the wings opening is a jolt
+  dvF += (max(B.tk, min(1, B.sb * 1.5)) * sstep(25, 85, B.speed) - dvF) * (1 - exp(-dt * 3));
+  if (B.tk > 0.3 && B.air > 0) shk = max(shk, 0.65 * B.tk * min(1, B.speed * B.speed / 8100) * (B.y - heightAt(B.x, B.z) < 30 ? 1.6 : 1));
+  if (tkPrev > 0.5 && B.tk <= 0.5 && B.sb > 0.3) { shk = min(1.3, shk + 0.8 * B.sb); soundWings(1); }
+  tkPrev = B.tk;
   // ---- the hit of a landing: the view sinks on a heavy spring and comes back slowly
-  { const h = min(dt, 0.033); camDropV += (-camDrop * 70 - camDropV * 11) * h; camDrop += camDropV * h; shk *= exp(-dt * 5.5); }
+  { const h = min(dt, 0.033); camDropV += (-camDrop * 52 - camDropV * 8) * h; camDrop += camDropV * h; shk *= exp(-dt * 5.5); }
   // ---- chase camera
   const cr = B.crash > 0, tgX = cr ? RD.x : B.x, tgY = cr ? RD.y : B.y, tgZ = cr ? RD.z : B.z; // a crash is watched from behind the rider, wherever he ends up
   if (playing) { let d = (cr ? RD.yaw : B.yaw + B.r * 0.12) - CAM.yaw; d -= round(d / TAU) * TAU; CAM.yaw += d * (1 - exp(-dt * 3.2)); } else CAM.yaw += dt * 0.12;
   const cd = (playing ? 4.6 : 6.5) + B.speed * 0.03 + B.wing * 2.2, ch = 1.55 + B.speed * 0.012, cyS = sin(CAM.yaw), cyC = cos(CAM.yaw);
-  const kx = 1 - exp(-dt * 9), ky = 1 - exp(-dt * 4.5);
+  const kx = 1 - exp(-dt * 9), ky = 1 - exp(-dt * (tgY + ch < CAM.y ? 11 : 4));
   CAM.x += (tgX - cyS * cd - CAM.x) * kx; CAM.z += (tgZ - cyC * cd - CAM.z) * kx; CAM.y += (tgY + ch - CAM.y) * ky;
   const floorY = heightAt(CAM.x, CAM.z) + 0.7; if (CAM.y < floorY) CAM.y = floorY;
   // the rider's eyes when riding; the chase camera for the menu, crashes and chase view
@@ -659,7 +670,7 @@ function frame(now) {
   let ex = CAM.x, ey = CAM.y + camDrop * 1.6, ez = CAM.z, vx, vy, vz, roll = 0, l, inv = 1;
   if (fp) {
     const e1 = EYE[1] + 0.09 * rStand - 0.08 * rCrouch, e2 = EYE[2] + 0.06 * rStand - 0.07 * rBack; // the view rises and shifts with the rider
-    ex = MB[0] * EYE[0] + MB[4] * e1 + MB[8] * e2 + MB[12]; ey = MB[1] * EYE[0] + MB[5] * e1 + MB[9] * e2 + MB[13] + camDrop * 0.55; ez = MB[2] * EYE[0] + MB[6] * e1 + MB[10] * e2 + MB[14];
+    ex = MB[0] * EYE[0] + MB[4] * e1 + MB[8] * e2 + MB[12]; ey = MB[1] * EYE[0] + MB[5] * e1 + MB[9] * e2 + MB[13] + camDrop * 0.85; ez = MB[2] * EYE[0] + MB[6] * e1 + MB[10] * e2 + MB[14];
     // the head stays more level than the bike, rolls with part of the lean and looks into the turn
     // Past about eighty degrees (a loop, a flip) the head goes with the bike all the way round instead.
     camLp += clamp((B.air > 0 && abs(B.pitch) > 1.35 ? 1 : 0) - camLp, -dt * 5, dt * 5);
@@ -674,7 +685,7 @@ function frame(now) {
   pPrev = B.pitch;
   l = 1 / hypot(vx, vz); const fhx = vx * l, fhz = vz * l, r0x = vz * l * inv, r0z = -vx * l * inv, u0x = vy * r0z, u0y = vz * r0x - vx * r0z, u0z = -vy * r0x;
   const cro = cos(roll), sro = sin(roll), cRx = r0x * cro - u0x * sro, cRy = -u0y * sro, cRz = r0z * cro - u0z * sro, cUx = u0x * cro + r0x * sro, cUy = u0y * cro, cUz = u0z * cro + r0z * sro;
-  const fov = dbgFov || (fp ? 1.45 : 0.98) + min(B.speed, 40) * 0.0075 + B.bst * 0.1 + shk * 0.05, ty = tan(fov / 2), tx = ty * RW / RH, sX = 1 / tx, sY = 1 / ty, NEAR = fp ? 0.06 : 0.15;
+  const fov = dbgFov || (fp ? 1.34 : 0.98) + min(B.speed, 40) * 0.0075 + B.bst * 0.1 + dvF * 0.34 + shk * 0.05, ty = tan(fov / 2), tx = ty * RW / RH, sX = 1 / tx, sY = 1 / ty, NEAR = fp ? 0.06 : 0.15;
   const cdR = ex * cRx + ey * cRy + ez * cRz, cdU = ex * cUx + ey * cUy + ez * cUz, cdF = ex * vx + ey * vy + ez * vz;
   U[0] = sX * cRx; U[4] = sX * cRy; U[8] = sX * cRz; U[12] = -sX * cdR;
   U[1] = sY * cUx; U[5] = sY * cUy; U[9] = sY * cUz; U[13] = -sY * cdU;
